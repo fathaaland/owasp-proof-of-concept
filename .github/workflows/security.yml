@@ -1,0 +1,78 @@
+# NÁVRH – na GitHubu zatím nespuštěno.
+# Sdílený (reusable) workflow. Před použitím:
+#   1. actions připnout na commit SHA,
+#   2. zvolit a zafixovat verze scannerů (lépe image digest),
+#   3. ověřit licence nástrojů.
+name: security
+
+on:
+  workflow_call:
+    inputs:
+      gitleaks-version:
+        required: true
+        type: string
+      semgrep-version:
+        required: true
+        type: string
+      osv-version:
+        required: true
+        type: string
+      test-command:
+        required: false
+        type: string
+        default: npm run test:security
+
+permissions:
+  contents: read
+
+jobs:
+  authz-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4 # TODO: commit SHA
+      - uses: actions/setup-node@v4 # TODO: commit SHA
+        with:
+          node-version: 24
+      # U skutečného projektu sem patří instalace závislostí.
+      - env:
+          TEST_COMMAND: ${{ inputs.test-command }}
+        run: bash -c "$TEST_COMMAND"
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4 # TODO: commit SHA
+        with:
+          fetch-depth: 0
+      - env:
+          VERSION: ${{ inputs.gitleaks-version }}
+        run: >
+          docker run --rm -v "$PWD:/repo" "ghcr.io/gitleaks/gitleaks:$VERSION"
+          git /repo --redact --exit-code 1
+
+  sast:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4 # TODO: commit SHA
+        with:
+          fetch-depth: 0
+      # Blokuje jen nálezy nové oproti cílové větvi (jen u pull requestů).
+      - env:
+          VERSION: ${{ inputs.semgrep-version }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: >
+          docker run --rm -v "$PWD:/src" -w /src
+          -e SEMGREP_BASELINE_COMMIT="$BASE_SHA"
+          "semgrep/semgrep:$VERSION"
+          semgrep scan --config p/default --severity ERROR --error --metrics=off
+
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4 # TODO: commit SHA
+      # Pozor: v této podobě blokuje každý nález, nejen nový high/critical.
+      - env:
+          VERSION: ${{ inputs.osv-version }}
+        run: >
+          docker run --rm -v "$PWD:/src" "ghcr.io/google/osv-scanner:$VERSION"
+          scan source --recursive /src

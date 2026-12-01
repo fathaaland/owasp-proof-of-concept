@@ -1,0 +1,11 @@
+{
+  "name": "owasp-poc",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "test:security": "node --test test/security.test.js",
+    "test:vulnerable": "APP=vulnerable node --test test/security.test.js",
+    "demo": "node scripts/demo.js"
+  }
+}
